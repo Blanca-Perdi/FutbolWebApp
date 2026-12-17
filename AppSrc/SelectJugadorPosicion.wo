@@ -1,0 +1,203 @@
+﻿Use cWebView.pkg
+Use cWebList.pkg
+Use cWebColumn.pkg
+Use cWebButton.pkg
+
+Use cligaDataDictionary.dd
+Use cequipoDataDictionary.dd
+Use cjugadorDataDictionary.dd
+Use cposicionDataDictionary.dd
+Use cjugadorposicionDataDictionary.dd
+
+Object oSelectJugadorPosicion is a cWebView
+
+    Set psCaption to "Editar posiciones"
+    Set peWebViewStyle to wvsDrilldown
+    Set peViewType to vtSelect
+    Set piColumnCount to 12
+    Set piMaxWidth to 1024
+
+    // Catálogo independiente de posiciones
+    Object oCatalogoPosiciones_DD is a cposicionDataDictionary
+    End_Object
+
+    Object oliga_DD is a cligaDataDictionary
+    End_Object
+
+    Object oequipo_DD is a cequipoDataDictionary
+        Set DDO_Server to oliga_DD
+    End_Object
+
+    Object ojugador_DD is a cjugadorDataDictionary
+        Set DDO_Server to oequipo_DD
+    End_Object
+
+    Object oposicion_DD is a cposicionDataDictionary
+    End_Object
+
+    // Filtro por jugador mediante navegación nfFromParent
+    Object ojugadorposicion_DD is a cjugadorposicionDataDictionary
+        Set DDO_Server to ojugador_DD
+        Set DDO_Server to oposicion_DD
+    End_Object
+
+    Set Main_DD to ojugadorposicion_DD
+    Set Server to ojugadorposicion_DD
+
+    // Listado de todas las posiciones disponibles
+    Object oCatalogo is a cWebList
+        Set Server to oCatalogoPosiciones_DD
+        Set piColumnIndex to 0
+        Set piColumnSpan to 4
+        Set piHeight to 300
+        Set pbServerOnRowClick to False
+        Set piSortColumn to 0
+
+        Object oNombreCatalogo is a cWebColumn
+            Entry_Item posicion.Nombre
+            Set psCaption to "Todas las posiciones"
+            Set piWidth to 250
+        End_Object
+    End_Object
+
+    // Asignación de una posición al jugador
+    Object oAnadirPosicion is a cWebButton
+        Set piColumnIndex to 4
+        Set piColumnSpan to 2
+        Set psCaption to "Añadir >"
+
+        Procedure OnClick
+            tWebNavigateData datos
+            Integer iJugador iPosicion iActual
+            Boolean bEncontrada bError
+
+            Get GetNavigateData to datos
+
+            If (datos.bReadOnly or (datos.eNavigateType <> nfFromParent)) Procedure_Return
+
+            If (not(HasRecord(ojugador_DD))) Procedure_Return
+            If (not(HasRecord(oCatalogoPosiciones_DD))) Procedure_Return
+
+            // Obtención de los identificadores seleccionados
+            Get Field_Current_Value of ojugador_DD Field jugador.ID to iJugador
+            Get Field_Current_Value of oCatalogoPosiciones_DD Field posicion.ID to iPosicion
+
+            If ((iJugador <= 0) or (iPosicion <= 0)) Procedure_Return
+
+            // Comprobación de posibles posiciones duplicadas
+            Send Clear of ojugadorposicion_DD
+
+            Move iJugador to jugadorposicion.JugadorID
+            Move iPosicion to jugadorposicion.PosicionID
+
+            Send Request_Find of ojugadorposicion_DD EQ jugadorposicion.File_Number 2
+
+            Move Found to bEncontrada
+
+            If (bEncontrada) Begin
+                Send RefreshListFromDD of oAsignadas
+                Send ShowInfoBox "El jugador ya tiene esa posición."
+                Procedure_Return
+            End
+
+            // Búsqueda de la posición seleccionada
+            Send Clear of ojugadorposicion_DD
+            Send Clear of oposicion_DD
+
+            Move iPosicion to posicion.ID
+
+            Send Request_Find of oposicion_DD EQ posicion.File_Number 1
+
+            Move Found to bEncontrada
+
+            If (not(bEncontrada)) Begin
+                Send ShowInfoBox "No se ha encontrado la posición."
+                Procedure_Return
+            End
+
+            // Comprobación del jugador antes del guardado
+            Get Field_Current_Value of ojugador_DD Field jugador.ID to iActual
+
+            If ((iActual <> iJugador) or HasRecord(ojugadorposicion_DD)) Procedure_Return
+
+            // Validación y guardado de la nueva asignación
+            Get Request_Validate of ojugadorposicion_DD to bError
+
+            If (bError) Procedure_Return
+
+            Send Request_Save of ojugadorposicion_DD
+
+            Move (Err) to bError
+
+            // Actualización del listado de posiciones
+            If (not(bError)) Send RefreshListFromDD of oAsignadas
+
+        End_Procedure
+    End_Object
+
+    // Eliminación de la posición asignada al jugador
+    Object oQuitarPosicion is a cWebButton
+        Set piColumnIndex to 6
+        Set piColumnSpan to 2
+        Set psCaption to "< Quitar"
+
+        Procedure OnClick
+            tWebNavigateData datos
+            Integer iJugador iTitular
+            Boolean bError
+            String sFila
+            RowID riActual
+
+            Get GetNavigateData to datos
+
+            If (datos.bReadOnly or (datos.eNavigateType <> nfFromParent)) Procedure_Return
+
+            If (not(HasRecord(ojugador_DD))) Procedure_Return
+            If (not(HasRecord(ojugadorposicion_DD))) Procedure_Return
+
+            // Comprobación de la fila seleccionada
+            WebGet psCurrentRowId of oAsignadas to sFila
+
+            If (sFila = "") Procedure_Return
+
+            Get CurrentRowId of ojugadorposicion_DD to riActual
+
+            If (not(IsSameRowID(DeserializeRowID(sFila), riActual))) Procedure_Return
+
+            // Comprobación de la pertenencia al jugador actual
+            Get Field_Current_Value of ojugador_DD Field jugador.ID to iJugador
+            Get Field_Current_Value of ojugadorposicion_DD Field jugadorposicion.JugadorID to iTitular
+
+            If ((iJugador <= 0) or (iJugador <> iTitular)) Procedure_Return
+
+            // Eliminación de la relación entre jugador y posición
+            Send Request_Delete of ojugadorposicion_DD
+
+            Move (Err) to bError
+
+            // Actualización del listado de posiciones
+            If (not(bError)) Send RefreshListFromDD of oAsignadas
+
+        End_Procedure
+    End_Object
+
+    // Listado de posiciones del jugador seleccionado
+    Object oAsignadas is a cWebList
+        Set Server to ojugadorposicion_DD
+        Set piColumnIndex to 8
+        Set piColumnSpan to 4
+        Set piHeight to 300
+        Set pbServerOnRowClick to False
+        Set pbColumnSortable to False
+
+        Object oNombreAsignado is a cWebColumn
+            Entry_Item posicion.Nombre
+            Set psCaption to "Posiciones del jugador"
+            Set piWidth to 250
+        End_Object
+    End_Object
+    // Carga del catálogo de posiciones al abrir la vista
+    Procedure OnNavigateForward tWebNavigateData datos Integer hoVista Integer hoObjeto
+        Send RefreshListFromDD of oCatalogo
+    End_Procedure
+End_Object
