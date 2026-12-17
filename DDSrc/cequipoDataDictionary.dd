@@ -6,9 +6,10 @@ Open jugador
 Open liga
 
 Class cequipoDataDictionary is a DataDictionary
-    
+
     Procedure Construct_Object
         Forward Send Construct_Object
+
         Set Main_File to equipo.File_Number
 
         Set Add_Server_File to liga.File_Number
@@ -20,6 +21,62 @@ Class cequipoDataDictionary is a DataDictionary
         Set Foreign_Field_Option DD_KEYFIELD DD_FINDREQ to True
         Set Foreign_Field_Option DD_INDEXFIELD DD_NOPUT to True
         Set Foreign_Field_Option DD_DEFAULT DD_DISPLAYONLY to True
+
+        // Protección de la clave primaria
+        Set Protect_Key_State to True
+        Set Key_Field_State Field equipo.ID to True
+
+        // Obligatoriedad y protección del nombre del equipo
+        Set Field_Option Field equipo.Nombre DD_COMMIT to True
+        Set Field_Option Field equipo.Nombre DD_REQUIRED to True
+
+        // Obligatoriedad de la liga
+        Set ParentNullAllowed liga.File_Number to False
+
+    End_Procedure
+
+    // Actualización del número de equipos de la liga de origen
+    Procedure Backout
+        Integer iNumEquipos
+
+        Forward Send Backout
+
+        Move liga.Equipos to iNumEquipos
+
+        // Comprobación del número de equipos existentes
+        If (iNumEquipos > 0) Begin
+            Decrement iNumEquipos
+            Move iNumEquipos to liga.Equipos
+        End
+        Else Begin
+            Send UserError "No hay equipos que descontar de esta liga." "Error"
+        End
+
+    End_Procedure
+
+    // Actualización del número de equipos de la liga de destino
+    Procedure Update
+        Integer iNumEquipos iMaxEquipos
+
+        Forward Send Update
+
+        // Comprobación de la liga seleccionada
+        If (liga.ID = 0) Begin
+            Send UserError "Debe seleccionar una liga." "Error"
+            Procedure_Return
+        End
+
+        Move liga.Equipos to iNumEquipos
+        Move liga.EquiposMax to iMaxEquipos
+
+        // Comprobación del máximo de equipos permitido
+        If (iNumEquipos < iMaxEquipos) Begin
+            Increment iNumEquipos
+            Move iNumEquipos to liga.Equipos
+        End
+        Else Begin
+            Send UserError "La liga ha alcanzado el número máximo de equipos." "Error"
+        End
 
     End_Procedure
 

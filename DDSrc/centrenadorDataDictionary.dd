@@ -1,21 +1,46 @@
 ﻿Use DataDict.pkg
+Use Cli.pkg
+Use Nacionalidades.pkg
 
 Open entrenador
 Open equipo
 
 Class centrenadorDataDictionary is a DataDictionary
-    
+
     Procedure Construct_Object
         Forward Send Construct_Object
-        Set Main_File to entrenador.File_Number
 
+        Set Main_File to entrenador.File_Number
         Set Add_Server_File to equipo.File_Number
+
+        Set Protect_Key_State to True
+        Set Key_Field_State Field entrenador.ID to True
+
+        // El nombre y el apellido son obligatorios al dar de alta al entrenador.
+        // Después del primer guardado quedan protegidos.
+        Set Field_Option Field entrenador.Nombre DD_Required to True
+        Set Field_Option Field entrenador.Nombre DD_Commit to True
+        Set Field_Option Field entrenador.Apellido DD_Required to True
+                // Asignación de la tabla de validación de nacionalidades
+        Set Field_Value_Table Field entrenador.Nacionalidad to oNacionalidad_Val
+        Set Field_Option Field entrenador.Apellido DD_Commit to True
+
+        // Un entrenador puede seguir dado de alta aunque se quede sin equipo.
+        Set ParentNullAllowed equipo.File_Number to True
 
         Set Foreign_Field_Option DD_KEYFIELD DD_NOPUT to True
         Set Foreign_Field_Option DD_KEYFIELD DD_FINDREQ to True
         Set Foreign_Field_Option DD_INDEXFIELD DD_NOPUT to True
         Set Foreign_Field_Option DD_DEFAULT DD_DISPLAYONLY to True
+    End_Procedure
 
+    Procedure Save_Main_File
+        // Guardo NULL en MySQL cuando el entrenador se queda sin equipo.
+        If (entrenador.EquipoID = 0) Begin
+            Set_Attribute DF_FIELD_IS_NULL of entrenador.File_Number (RefTable(entrenador.EquipoID)) to True
+        End
+
+        Forward Send Save_Main_File
     End_Procedure
 
 End_Class

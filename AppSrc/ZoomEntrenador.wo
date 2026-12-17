@@ -1,12 +1,13 @@
-﻿// C:\DataFlex Projects\FutbolWebApp\AppSrc\ZoomEntrenador.wo
-// Entrenador
-//
+﻿// Ficha del entrenador
 
 Use cWebView.pkg
 Use cWebPanel.pkg
 Use cWebMenuGroup.pkg
 Use cWebMenuItem.pkg
 Use cWebForm.pkg
+Use cWebButton.pkg
+Use SelectEquipo.wo
+Use cWebCombo.pkg
 
 Use cligaDataDictionary.dd
 Use cequipoDataDictionary.dd
@@ -22,19 +23,18 @@ Object oZoomEntrenador is a cWebView
     Set piMaxWidth to 1024
 
     Object oliga_DD is a cligaDataDictionary
-    End_Object 
+    End_Object
 
     Object oequipo_DD is a cequipoDataDictionary
-        Set DDO_Server To oliga_DD
-    End_Object 
+        Set DDO_Server to oliga_DD
+    End_Object
 
     Object oentrenador_DD is a centrenadorDataDictionary
-        Set DDO_Server To oequipo_DD
-    End_Object 
+        Set DDO_Server to oequipo_DD
+    End_Object
 
-    Set Main_DD To oentrenador_DD
-    Set Server  To oentrenador_DD
-
+    Set Main_DD to oentrenador_DD
+    Set Server to oentrenador_DD
 
     Object oWebMainPanel is a cWebPanel
         Set piColumnCount to 12
@@ -46,7 +46,7 @@ Object oZoomEntrenador is a cWebView
             Set piColumnIndex to 0
             Set peLabelPosition to lpTop
             Set psLabel to "Nombre"
-        End_Object 
+        End_Object
 
         Object oentrenadorApellido is a cWebForm
             Entry_Item entrenador.Apellido
@@ -54,15 +54,18 @@ Object oZoomEntrenador is a cWebView
             Set piColumnIndex to 0
             Set peLabelPosition to lpTop
             Set psLabel to "Apellido"
-        End_Object 
+        End_Object
 
-        Object oentrenadorNacionalidad is a cWebForm
+                // Desplegable de nacionalidades del entrenador
+        Object oentrenadorNacionalidad is a cWebCombo
             Entry_Item entrenador.Nacionalidad
             Set piColumnSpan to 8
             Set piColumnIndex to 0
             Set peLabelPosition to lpTop
             Set psLabel to "Nacionalidad"
-        End_Object 
+            Set pbAddEmptyItem to True
+            Set psEmptyItemDescription to "Sin indicar"
+        End_Object
 
         Object oequipoNombre is a cWebForm
             Entry_Item equipo.Nombre
@@ -72,14 +75,34 @@ Object oZoomEntrenador is a cWebView
             Set psLabel to "Equipo"
             Set pbPromptButton to True
 
-// ToDo: Fill in the from-child parent Select view object name for navigate forward
-//            WebRegisterPath ntNavigateForward oSelectView
+            // Con la lupa abro el listado para elegir un equipo.
+            WebRegisterPath ntNavigateForward oSelectEquipo
 
             Procedure OnPrompt
                 Send NavigatePath
             End_Procedure
-        End_Object 
-    End_Object 
+        End_Object
+
+        Object oDespedir is a cWebButton
+            Set psCaption to "Despedir"
+            Set piColumnSpan to 4
+            Set pbRender to False
+
+            Procedure OnClick
+                tWebNavigateData NavigateData
+
+                Get GetNavigateData of oZoomEntrenador to NavigateData
+                If (NavigateData.bReadOnly) Procedure_Return
+                If (not(HasRecord(oentrenador_DD))) Procedure_Return
+                If (not(HasRecord(oequipo_DD))) Procedure_Return
+
+                // Quito el equipo y guardo la ficha. El entrenador sigue dado de alta.
+                Send Request_ClearBindingTable of oequipoNombre
+                Set Field_Changed_Value of oentrenador_DD Field entrenador.EquipoID to 0
+                Send Request_Save of oZoomEntrenador
+            End_Procedure
+        End_Object
+    End_Object
 
     Object oActionGroup is a cWebMenuGroup
 
@@ -90,18 +113,17 @@ Object oZoomEntrenador is a cWebView
             Procedure OnClick
                 Send Request_Save
             End_Procedure
-
-        End_Object 
+        End_Object
 
         Object oEditBtn is a cWebMenuItem
             Set psCSSClass to "WebEditMenuItem"
             Set psCaption to "Edit"
+
             Procedure OnClick
                 Send ChangeEditMode True
                 Send SetActionButtons
             End_Procedure
-
-        End_Object 
+        End_Object
 
         Object oDeleteBtn is a cWebMenuItem
             Set psCSSClass to "WebDeleteMenuItem"
@@ -111,75 +133,46 @@ Object oZoomEntrenador is a cWebView
             Procedure OnClick
                 Send Request_Delete
             End_Procedure
-
-        End_Object 
+        End_Object
 
         Object oCancelChangesBtn is a cWebMenuItem
             Set psCSSClass to "WebIcon_Refresh"
             Set psCaption to "Clear Changes"
             Set peActionDisplay to adMenu
+
             Procedure OnClick
                 Send RefreshRecord
             End_Procedure
-
-        End_Object 
-    End_Object 
+        End_Object
+    End_Object
 
     Procedure SetActionButtons
         tWebNavigateData NavigateData
-        Boolean bHasRecord
-        Handle hoDD
+        Boolean bPuedeEditar
+        Boolean bTieneEntrenador
 
-        Get Server to hoDD
         Get GetNavigateData to NavigateData
-        Get HasRecord of hoDD to bHasRecord
+        Get HasRecord of oentrenador_DD to bTieneEntrenador
+        Move (not(NavigateData.bReadOnly)) to bPuedeEditar
 
-        // let's hide all buttons and then Show the ones we want
-        WebSet pbRender of oEditBtn to False
-        WebSet pbRender of oSaveBtn to False
-        WebSet pbRender of oCancelChangesBtn to False
-        WebSet pbRender of oDeleteBtn to False
+        WebSet pbRender of oEditBtn to NavigateData.bReadOnly
+        WebSet pbRender of oSaveBtn to bPuedeEditar
+        WebSet pbRender of oCancelChangesBtn to bPuedeEditar
+        WebSet pbRender of oDeleteBtn to (bPuedeEditar and bTieneEntrenador)
 
-        If (NavigateData.bReadOnly) Begin
-            WebSet pbRender of oEditBtn to True
-        End
-        Else Begin
-            WebSet pbRender of oSaveBtn to True
-            WebSet pbRender of oCancelChangesBtn to True
-            WebSet pbRender of oDeleteBtn to bHasRecord
-        End
+        // Muestro Despedir al editar un entrenador que tiene equipo.
+        WebSet pbRender of oDespedir to (bPuedeEditar and bTieneEntrenador and HasRecord(oequipo_DD))
     End_Procedure
 
     Procedure OnViewSaved Handle hoServer Boolean bChanged
-        // Close after save
         Send NavigateClose Self
     End_Procedure
 
-    // this will close the view after a delete
     Procedure OnViewDeleted Handle hoDDO
         Send NavigateClose Self
     End_Procedure
 
     Procedure OnNavigateForward tWebNavigateData NavigateData Integer hoInvokingView Integer hoInvokingObject
-        Case Begin
-            Case (NavigateData.eNavigateType = nfFromMain)
-                // If from main, this is a propbably a main file Select to Zoom.
-                Case Break
-
-            Case (NavigateData.eNavigateType = nfFromParent)
-                // If from parent, this is a constrained drill down.
-                Case Break
-
-            Case (NavigateData.eNavigateType = nfFromChild)
-                // If from child, this is a probably a parent Zoom from a Zoom.
-                Case Break
-
-            Case Else // must be nfUndefined
-
-        Case End
-
         Send SetActionButtons
-
     End_Procedure
-
-End_Object 
+End_Object

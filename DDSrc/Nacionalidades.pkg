@@ -1,0 +1,35 @@
+﻿Use DDValTbl.pkg
+
+Open CodeMast
+
+// Lectura de las nacionalidades almacenadas en CodeMast
+Object oCatalogoNacionalidades is a CodeValidationTable
+    Set Type_Value to "NACION"
+    Set Static_State to False
+End_Object
+
+// Tabla de validación de jugadores y entrenadores
+Object oNacionalidad_Val is a DescriptionValidationTable
+    Set Allow_Blank_State to True
+    Set Validate_State to True
+    Set Static_State to False
+
+    // Incorporación del nombre completo de cada nacionalidad
+    Procedure AgregarNacionalidad Integer iFila String sCodigo String sDescripcion Integer iTabla RowID riRegistro
+        String sNombre
+
+        Move (Trim(sDescripcion)) to sNombre
+
+        If (sNombre <> "") Begin
+            Send Add_Table_Value sNombre sNombre
+        End
+    End_Procedure
+
+    // Carga de las nacionalidades desde la tabla de validación
+    Procedure Fill_List
+        Forward Send Fill_List
+
+        Send Request_Fill_From_List of oCatalogoNacionalidades Self (RefProc(AgregarNacionalidad))
+    End_Procedure
+
+End_Object

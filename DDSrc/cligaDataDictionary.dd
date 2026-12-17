@@ -4,9 +4,10 @@ Open liga
 Open equipo
 
 Class cligaDataDictionary is a DataDictionary
-    
+
     Procedure Construct_Object
         Forward Send Construct_Object
+
         Set Main_File to liga.File_Number
 
         Set Add_Client_File to equipo.File_Number
@@ -16,6 +17,52 @@ Class cligaDataDictionary is a DataDictionary
         Set Foreign_Field_Option DD_INDEXFIELD DD_NOPUT to True
         Set Foreign_Field_Option DD_DEFAULT DD_DISPLAYONLY to True
 
+        // Protección de la clave primaria
+        Set Protect_Key_State to True
+        Set Key_Field_State Field liga.ID to True
+
+        // Obligatoriedad y protección del nombre de la liga
+        Set Field_Option Field liga.Nombre DD_COMMIT to True
+        Set Field_Option Field liga.Nombre DD_REQUIRED to True
+
+        // Obligatoriedad del país
+        Set Field_Option Field liga.Pais DD_REQUIRED to True
+
+        // Protección del contador automático de equipos
+        Set Field_Option Field liga.Equipos DD_DISPLAYONLY to True
+
     End_Procedure
+
+    // Valores iniciales para la creación de una liga
+    Procedure Field_Defaults
+        Forward Send Field_Defaults
+
+        Set Field_Changed_Value Field liga.Equipos to 0
+        Set Field_Changed_Value Field liga.EquiposMax to 20
+
+    End_Procedure
+
+    // Validación del número de equipos antes del guardado
+    Function Validate_Save Returns Integer
+        Integer iError
+
+        Forward Get Validate_Save to iError
+        If (iError) Function_Return iError
+
+        // Comprobación del número de equipos
+        If (liga.Equipos < 0) Begin
+            Send UserError "El número de equipos no puede ser negativo." "Error"
+            Function_Return 1
+        End
+
+        // Comprobación del límite de equipos de la liga
+        If (liga.EquiposMax < liga.Equipos) Begin
+            Send UserError "El máximo no puede ser inferior al número actual de equipos." "Error"
+            Function_Return 1
+        End
+
+        Function_Return 0
+
+    End_Function
 
 End_Class
