@@ -96,7 +96,18 @@ Use WebAppLocalEncryption.inc
                                 Send NavigatePath
                         End_Procedure
                     End_Object
+                    // Acceso a la vista de subida de archivos PDF
+                    Object oSubirPDFItem is a cWebMenuItem
 
+                        Set psCaption to "Subir PDF"
+
+                        WebRegisterPath ntNavigateBegin oSubirFiles
+
+                        Procedure OnClick
+                            Send NavigatePath
+                        End_Procedure
+
+                    End_Object
                     Object oLigasItem1 is a cWebMenuItem
                         Set psCaption to "Ligas"
 
@@ -197,6 +208,7 @@ Use WebAppLocalEncryption.inc
     Use SelectPosicion.wo
     Use ZoomLiga.wo
     Use SelectLiga.wo
+    Use SubirFiles.wo
     Set phoDefaultView to oDashboard
 
 End_Object

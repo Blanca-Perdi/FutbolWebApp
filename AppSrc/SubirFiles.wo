@@ -1,0 +1,408 @@
+﻿Use cWebView.pkg
+Use cWebLabel.pkg
+Use cWebGroup.pkg
+Use cWebFileUploadButton.pkg
+Use cWebDragDropFileHelper.pkg
+Use seq_chnl.pkg
+Use WinUUID.pkg
+
+Object oSubirFiles is a cWebView
+
+    Set psCaption to "Subir archivos PDF"
+    Set peWebViewStyle to wvsDrilldown
+    Set peViewType to vtUndefined
+    Set piColumnCount to 12
+    Set piMaxWidth to 1024
+    Set pbShowCaption to False
+
+    Property String psRutaBlanco ""
+    Property String psRutaNegro ""
+    Property Integer piLimitePDF 1000000
+
+    { WebProperty=Server }
+    Property String psTemporalPDF ""
+
+    // Creación y registro de las carpetas de destino
+    Procedure PrepararCarpetasPDF
+        String sBase sBlanco sNegro
+        Boolean bExiste
+
+        Get UploadFolder of ghoWebApp True to sBase
+
+        If (sBase = "") Procedure_Return
+
+        Move (Replaces("/", sBase, "\")) to sBase
+
+        If (Right(sBase, 1) <> "\") Begin
+            Move (sBase + "\") to sBase
+        End
+
+        Move (sBase + "blanco") to sBlanco
+        Move (sBase + "negro") to sNegro
+
+        File_Exist sBlanco bExiste
+
+        If (not(bExiste)) Begin
+            Make_Directory sBlanco
+        End
+
+        File_Exist sNegro bExiste
+
+        If (not(bExiste)) Begin
+            Make_Directory sNegro
+        End
+
+        Send RegisterUploadFolder of ghoWebResourceManager sBlanco
+        Send RegisterUploadFolder of ghoWebResourceManager sNegro
+
+        Set psRutaBlanco to (sBlanco + "\")
+        Set psRutaNegro to (sNegro + "\")
+    End_Procedure
+
+    Send PrepararCarpetasPDF
+
+    // Validación del formato y tamaño del archivo
+    Function DestinoPDF String sNombre BigInt iBytes String sMime String sCarpeta Returns String
+
+        String sRuta sTipo sIdentificador
+        Integer iLimite
+
+        Get piLimitePDF to iLimite
+
+        If (sCarpeta = "") Begin
+            Send ShowInfoBox "Carpeta no disponible." "Error"
+            Function_Return ""
+        End
+
+        // Comprobación de la extensión
+        If ((Length(sNombre) <= 4) or (Lowercase(Right(sNombre, 4)) <> ".pdf")) Begin
+            Send ShowInfoBox "Solo se permiten archivos PDF." "Error"
+            Function_Return ""
+        End
+
+        // Comprobación del tamaño máximo
+        If ((iBytes <= 0) or (iBytes > iLimite)) Begin
+            Send ShowInfoBox "El archivo está vacío o supera 1 MB." "Error"
+            Function_Return ""
+        End
+
+        // Comprobación del tipo de archivo
+        Move (Lowercase(Trim(sMime))) to sTipo
+
+        If ((sTipo <> "") and (sTipo <> "application/pdf") and (sTipo <> "application/octet-stream")) Begin
+            Send ShowInfoBox "El archivo seleccionado no es un PDF." "Error"
+            Function_Return ""
+        End
+
+        // Generación de un identificador para evitar duplicados
+        Move (RandomHexUUID()) to sIdentificador
+
+        If (sIdentificador = "") Function_Return ""
+
+        Move (sCarpeta + sIdentificador + ".tmp") to sRuta
+
+        WebSet psTemporalPDF to sRuta
+
+        Function_Return sRuta
+    End_Function
+
+    // Comprobación del contenido real del archivo
+    Function ContenidoPDFValido String sRuta Returns Boolean
+
+        Integer iCanal iLimite iFinal iInicio i
+        BigInt iTamano
+        UChar[] aDatos
+        String sCabecera
+        Boolean bValido bReferencia
+
+        Move False to bValido
+        Move False to bReferencia
+        Move 0 to iTamano
+
+        Get piLimitePDF to iLimite
+
+        Move (Seq_New_Channel()) to iCanal
+
+        If (iCanal = DF_SEQ_CHANNEL_NOT_AVAILABLE) Begin
+            Function_Return False
+        End
+
+        Direct_Input channel iCanal ("Binary:" + sRuta)
+
+        If (not(SeqEof)) Begin
+
+            Get_Channel_Size iCanal to iTamano
+
+            If ((iTamano >= 48) and (iTamano <= iLimite)) Begin
+                Read_Block channel iCanal aDatos -1
+            End
+
+            Close_Input channel iCanal
+
+        End
+
+        Send Seq_Release_Channel iCanal
+
+        Move (SizeOfArray(aDatos)) to iFinal
+
+        If ((iFinal < 48) or (iFinal > iLimite)) Begin
+            Function_Return False
+        End
+
+        If (iFinal <> iTamano) Function_Return False
+
+        // Comprobación de la cabecera del PDF
+        Move (UCharArrayToString(aDatos, 8)) to sCabecera
+
+        If (sCabecera <> "%PDF-2.0") Begin
+
+            If (Left(sCabecera, 7) <> "%PDF-1.") Begin
+                Function_Return False
+            End
+
+            If (Pos(Right(sCabecera, 1), "01234567") = 0) Begin
+                Function_Return False
+            End
+
+        End
+
+        // Comprobación de los marcadores finales del PDF
+        Move (iFinal - 1024) to iInicio
+
+        If (iInicio < 8) Move 8 to iInicio
+
+        For i from iInicio to (iFinal - 5)
+
+            If ((aDatos[i] = 115) and (i <= (iFinal - 9))) Begin
+
+                If (UCharArrayToString(aDatos, 9, i) = "startxref") Begin
+                    Move True to bReferencia
+                End
+
+            End
+
+            If (bReferencia and (aDatos[i] = 37)) Begin
+
+                If (UCharArrayToString(aDatos, 5, i) = "%%EOF") Begin
+                    Move True to bValido
+                End
+
+            End
+
+        Loop
+
+        Function_Return bValido
+
+    End_Function
+
+    // Confirmación del guardado del archivo
+    Procedure FinalizarPDF String sRuta
+
+        String sBlanco sNegro sCarpeta sDestino
+        String sNombre sNuevo sFinal sTemporal
+        Boolean bExiste bValido
+
+        WebGet psTemporalPDF to sTemporal
+
+        If (sTemporal = "") Procedure_Return
+
+        Move (Replaces("/", sRuta, "\")) to sRuta
+
+        If (Lowercase(sRuta) <> Lowercase(sTemporal)) Begin
+            Send ShowInfoBox "Ruta de archivo incorrecta." "Error"
+            Procedure_Return
+        End
+
+        WebSet psTemporalPDF to ""
+
+        Get psRutaBlanco to sBlanco
+        Get psRutaNegro to sNegro
+
+        If ((sBlanco = "") or (sNegro = "")) Procedure_Return
+
+        // Identificación de la carpeta de destino
+        If (Lowercase(Left(sRuta, Length(sBlanco))) = Lowercase(sBlanco)) Begin
+
+            Move sBlanco to sCarpeta
+            Move "blanco" to sDestino
+
+        End
+        Else If (Lowercase(Left(sRuta, Length(sNegro))) = Lowercase(sNegro)) Begin
+
+            Move sNegro to sCarpeta
+            Move "negro" to sDestino
+
+        End
+        Else Begin
+            Procedure_Return
+        End
+
+        File_Exist sRuta bExiste
+
+        If (not(bExiste)) Begin
+            Send ShowInfoBox "Archivo no encontrado." "Error"
+            Procedure_Return
+        End
+
+        // Validación del contenido recibido
+        Get ContenidoPDFValido sRuta to bValido
+
+        If (not(bValido)) Begin
+
+            EraseFile sRuta
+
+            Send ShowInfoBox "El archivo no contiene un PDF válido o supera 1 MB." "Error"
+
+            Procedure_Return
+
+        End
+
+        // Asignación de la extensión definitiva
+        Move (Right(sRuta, Length(sRuta) - Length(sCarpeta))) to sNombre
+        Move (Left(sNombre, Length(sNombre) - 4) + ".pdf") to sNuevo
+        Move (sCarpeta + sNuevo) to sFinal
+
+        RenameFile sRuta to sNuevo
+
+        File_Exist sFinal bExiste
+
+        If (bExiste) Begin
+
+            Send ShowInfoBox ("PDF guardado en la carpeta " + sDestino) "Subida completada"
+
+        End
+        Else Begin
+
+            Send ShowInfoBox "No se ha podido guardar el PDF." "Error"
+
+        End
+
+    End_Procedure
+
+    // Información sobre los archivos permitidos
+    Object oIndicacionesPDF is a cWebLabel
+
+        Set piColumnSpan to 12
+        Set psCaption to "Seleccione o arrastre un archivo PDF de hasta 1 MB."
+
+    End_Object
+
+    // Botón de subida a la carpeta blanco
+    Object oBotonPDF is a cWebFileUploadButton
+
+        Set piColumnIndex to 0
+        Set piColumnSpan to 6
+        Set psCaption to "Subir PDF a blanco"
+        Set psAccept to ".pdf,application/pdf"
+        Set pbMultiFile to False
+        Set pbServerOnUploadFinished to True
+
+        Function OnFileUpload String sFileName BigInt iBytes String sMime Returns String
+
+            String sCarpeta sRuta
+
+            Get psRutaBlanco of oSubirFiles to sCarpeta
+
+            Get DestinoPDF of oSubirFiles sFileName iBytes sMime sCarpeta to sRuta
+
+            Function_Return sRuta
+
+        End_Function
+
+        Procedure OnFileFinished String sFileName String sLocalPath
+
+            Forward Send OnFileFinished sFileName sLocalPath
+
+            Send FinalizarPDF of oSubirFiles sLocalPath
+
+        End_Procedure
+
+    End_Object
+
+    // Zona de arrastre para la carpeta blanco
+    Object oGrupoBlanco is a cWebGroup
+
+        Set piColumnIndex to 0
+        Set piColumnSpan to 6
+        Set piColumnCount to 1
+        Set piHeight to 170
+        Set psCaption to "Blanco"
+
+        Object oTextoBlanco is a cWebLabel
+
+            Set piColumnSpan to 1
+            Set peAlign to alignCenter
+            Set psCaption to "Arrastre aquí un PDF para guardarlo en blanco."
+
+        End_Object
+
+    End_Object
+
+    // Zona de arrastre para la carpeta negro
+    Object oGrupoNegro is a cWebGroup
+
+        Set piColumnIndex to 6
+        Set piColumnSpan to 6
+        Set piColumnCount to 1
+        Set piHeight to 170
+        Set psCaption to "Negro"
+
+        Object oTextoNegro is a cWebLabel
+
+            Set piColumnSpan to 1
+            Set peAlign to alignCenter
+            Set psCaption to "Arrastre aquí un PDF para guardarlo en negro."
+
+        End_Object
+
+    End_Object
+
+    // Gestión del arrastre de archivos
+    Object oArrastrePDF is a cWebDragDropFileHelper
+
+        Set psAccept to ".pdf,application/pdf"
+        Set pbMultiFile to False
+        Set pbServerOnUploadFinished to True
+
+        Send RegisterDropTarget oGrupoBlanco C_WebDropOnControl
+        Send RegisterDropTarget oGrupoNegro C_WebDropOnControl
+
+        // Selección de la carpeta según el grupo receptor
+        Function OnFileDrop String sFileName BigInt iBytes String sMime Handle hoDropTarget WebDropPosition eDropPosition Returns String
+
+            String sCarpeta sRuta
+
+            If (hoDropTarget = oGrupoBlanco) Begin
+
+                Get psRutaBlanco of oSubirFiles to sCarpeta
+
+            End
+            Else If (hoDropTarget = oGrupoNegro) Begin
+
+                Get psRutaNegro of oSubirFiles to sCarpeta
+
+            End
+            Else Begin
+
+                Function_Return ""
+
+            End
+
+            Get DestinoPDF of oSubirFiles sFileName iBytes sMime sCarpeta to sRuta
+
+            Function_Return sRuta
+
+        End_Function
+
+        // Finalización de la subida mediante arrastre
+        Procedure OnFileFinished String sFileName String sLocalPath
+
+            Forward Send OnFileFinished sFileName sLocalPath
+
+            Send FinalizarPDF of oSubirFiles sLocalPath
+
+        End_Procedure
+
+    End_Object
+
+End_Object
